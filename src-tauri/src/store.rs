@@ -272,13 +272,8 @@ impl Store {
 
     /// Makes `remote` the new base after a publish attempt that used the local body `sent`.
     /// The local edits are cleared only if they are still `sent`, so edits saved meanwhile stay.
-    pub fn settle(
-        &self,
-        remote: &backlog_api::Document,
-        sent: &str,
-        read_only: bool,
-    ) -> rusqlite::Result<()> {
-        settle(&self.conn(), remote, sent, read_only)
+    pub fn settle(&self, remote: &backlog_api::Document, sent: &str) -> rusqlite::Result<()> {
+        settle(&self.conn(), remote, sent)
     }
 
     /// Keeps the local body `sent` as a conflict copy and makes `remote` the new base.
@@ -302,7 +297,7 @@ impl Store {
                 remote.updated
             ],
         )?;
-        settle(&tx, remote, sent, false)?;
+        settle(&tx, remote, sent)?;
         tx.commit()
     }
 
@@ -337,31 +332,19 @@ impl Store {
     }
 }
 
-fn settle(
-    conn: &Connection,
-    remote: &backlog_api::Document,
-    sent: &str,
-    read_only: bool,
-) -> rusqlite::Result<()> {
+fn settle(conn: &Connection, remote: &backlog_api::Document, sent: &str) -> rusqlite::Result<()> {
     conn.execute(
         &format!(
             "UPDATE documents SET
                title = ?2,
                base_plain = ?3,
                base_updated = ?4,
-               read_only = ?5,
-               local_plain = iif(local_plain IS ?6, NULL, local_plain),
+               read_only = 0,
+               local_plain = iif(local_plain IS ?5, NULL, local_plain),
                fetched_at = {NOW}
              WHERE id = ?1"
         ),
-        params![
-            remote.id,
-            remote.title,
-            remote.plain,
-            remote.updated,
-            read_only,
-            sent
-        ],
+        params![remote.id, remote.title, remote.plain, remote.updated, sent],
     )?;
     Ok(())
 }
@@ -507,14 +490,14 @@ mod tests {
         let store = store_with_v1();
         store.save_local("d1", "sent").unwrap();
         store.save_local("d1", "typed while publishing").unwrap();
-        store.settle(&doc("sent\n", T2), "sent", false).unwrap();
+        store.settle(&doc("sent\n", T2), "sent").unwrap();
         let d = stored(&store);
         assert_eq!(d.base_plain.as_deref(), Some("sent\n"));
         assert_eq!(d.base_updated.as_deref(), Some(T2));
         assert_eq!(d.local_plain.as_deref(), Some("typed while publishing"));
 
         store
-            .settle(&doc("typed\n", T2), "typed while publishing", false)
+            .settle(&doc("typed\n", T2), "typed while publishing")
             .unwrap();
         assert_eq!(stored(&store).local_plain, None);
     }
@@ -538,9 +521,12 @@ mod tests {
     }
 
     #[test]
-    fn read_only_lasts_until_a_fetch_returns_a_different_body() {
+    fn a_legacy_read_only_flag_lasts_until_a_fetch_returns_a_different_body() {
         let store = store_with_v1();
-        store.settle(&doc("v1", T2), "", true).unwrap();
+        store
+            .conn()
+            .execute("UPDATE documents SET read_only = 1 WHERE id = 'd1'", [])
+            .unwrap();
         assert!(store.put_document(&doc("v1", T2)).unwrap().read_only);
         assert!(!store.put_document(&doc("v3", T2)).unwrap().read_only);
     }

@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use backlog_api::{Client, ContentUpdate, Document};
+use backlog_api::{Client, ContentUpdate, ContentUpdateCode, Document};
 use doc_sync_engine::{PushPlan, Snapshot, plan_push};
 use serde::Serialize;
 use ts_rs::TS;
@@ -53,7 +53,7 @@ pub enum PublishOutcome {
     /// Backlog changed meanwhile. The local edits became a conflict copy, and Backlog's body is
     /// the new base.
     Conflict,
-    /// Nothing was sent: there were no local edits, or Backlog already had them.
+    /// There were no local edits, or Backlog already had them.
     NothingToSend,
 }
 
@@ -88,31 +88,47 @@ pub async fn publish(
                 return Ok(PublishOutcome::Conflict);
             }
             PushPlan::NothingToSend => {
-                store.settle(&remote, &local, false)?;
+                store.settle(&remote, &local)?;
                 return Ok(PublishOutcome::NothingToSend);
             }
         };
         match api.update_document_content(id, &content).await {
             Ok(update) => {
-                let stored = api.document(id).await.map_err(|e| {
-                    CommandError::new(
+                if update.document.id != id || update.document.plain.is_none() {
+                    return Err(CommandError::new(
                         ErrorKind::Api,
-                        format!("Published, but reloading the document failed: {e}"),
-                    )
-                })?;
-                store.settle(&stored, &local, update.markdown_is_fallback)?;
-                return Ok(PublishOutcome::Published);
+                        "Backlog's update response did not include the expected document Markdown",
+                    ));
+                }
+                store.settle(&update.document, &local)?;
+                return Ok(match update.code {
+                    None => PublishOutcome::Published,
+                    Some(ContentUpdateCode::NoChange) => PublishOutcome::NothingToSend,
+                });
             }
             // Backlog has no conditional update. A 409 says the document changed while it was
             // sent, so start over from the fetch.
             Err(e) if e.status() == Some(409) => continue,
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(content_update_error(e)),
         }
     }
     Err(CommandError::new(
         ErrorKind::Api,
         "the document kept changing on Backlog while publishing; try again",
     ))
+}
+
+fn content_update_error(error: backlog_api::Error) -> CommandError {
+    if let backlog_api::Error::Api { errors, .. } = &error
+        && !error.is_unauthorized()
+        && let Some(detail) = errors
+            .iter()
+            .map(|item| item.more_info.trim())
+            .find(|detail| !detail.is_empty())
+    {
+        return CommandError::new(ErrorKind::Api, format!("{error} ({detail})"));
+    }
+    error.into()
 }
 
 fn snapshot(doc: &Document) -> Snapshot<'_> {
@@ -126,6 +142,7 @@ fn snapshot(doc: &Document) -> Snapshot<'_> {
 mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use tauri::async_runtime::block_on;
 
@@ -140,8 +157,9 @@ mod tests {
     enum Reply {
         /// Stores the body with a trailing newline, as a stand-in for Backlog's normalization.
         Accept,
-        /// Saves the body but leaves `plain` stale, like a `markdownIsFallback` update.
-        AcceptWithFallback,
+        NoChange,
+        MissingMarkdown,
+        RejectMarkdown,
         Fail(u16),
         /// Someone else saved this body first, then the update failed with 409.
         LoseRace(&'static str),
@@ -152,6 +170,7 @@ mod tests {
         /// Replies to the next content updates; `Accept` once these run out.
         replies: Mutex<VecDeque<Reply>>,
         sent: Mutex<Vec<String>>,
+        reads: AtomicUsize,
     }
 
     impl FakeBacklog {
@@ -160,6 +179,7 @@ mod tests {
                 remote: Mutex::new(document(plain, updated)),
                 replies: Mutex::default(),
                 sent: Mutex::default(),
+                reads: AtomicUsize::default(),
             }
         }
 
@@ -178,6 +198,7 @@ mod tests {
             &self,
             _id: &str,
         ) -> impl Future<Output = Result<Document, backlog_api::Error>> + Send {
+            self.reads.fetch_add(1, Ordering::Relaxed);
             let doc = self.remote.lock().unwrap().clone();
             async move { Ok(doc) }
         }
@@ -194,15 +215,29 @@ mod tests {
                 Reply::Accept => {
                     *remote = document(&format!("{content}\n"), T3);
                     Ok(ContentUpdate {
-                        markdown_is_fallback: false,
+                        document: remote.clone(),
+                        code: None,
                     })
                 }
-                Reply::AcceptWithFallback => {
-                    remote.updated = T3.into();
-                    Ok(ContentUpdate {
-                        markdown_is_fallback: true,
-                    })
-                }
+                Reply::NoChange => Ok(ContentUpdate {
+                    document: remote.clone(),
+                    code: Some(ContentUpdateCode::NoChange),
+                }),
+                Reply::MissingMarkdown => Ok(ContentUpdate {
+                    document: Document {
+                        plain: None,
+                        ..remote.clone()
+                    },
+                    code: None,
+                }),
+                Reply::RejectMarkdown => Err(backlog_api::Error::Api {
+                    status: 400,
+                    errors: vec![backlog_api::ApiErrorItem {
+                        code: 7,
+                        message: "Invalid request".into(),
+                        more_info: "This Markdown contains an unsupported block".into(),
+                    }],
+                }),
                 Reply::Fail(status) => Err(api_error(status)),
                 Reply::LoseRace(theirs) => {
                     *remote = document(theirs, T2);
@@ -246,6 +281,7 @@ mod tests {
         let outcome = block_on(publish(&backlog, &store, "d1")).unwrap();
         assert_eq!(outcome, PublishOutcome::Published);
         assert_eq!(backlog.sent(), ["a b"]);
+        assert_eq!(backlog.reads.load(Ordering::Relaxed), 1);
         let view = document_view(&store, "d1").unwrap();
         assert_eq!(view.plain.as_deref(), Some("a b\n"));
         assert_eq!(view.updated.as_deref(), Some(T3));
@@ -347,18 +383,37 @@ mod tests {
     }
 
     #[test]
-    fn fallback_update_makes_the_document_read_only() {
+    fn no_change_uses_the_returned_body_and_clears_the_draft() {
         let store = edited_store();
-        let backlog = FakeBacklog::new("a", T1).reply([Reply::AcceptWithFallback]);
+        store.save_local("d1", "a\n").unwrap();
+        let backlog = FakeBacklog::new("a", T1).reply([Reply::NoChange]);
         let outcome = block_on(publish(&backlog, &store, "d1")).unwrap();
-        assert_eq!(outcome, PublishOutcome::Published);
+        assert_eq!(outcome, PublishOutcome::NothingToSend);
+        assert_eq!(backlog.sent(), ["a\n"]);
+        assert_eq!(backlog.reads.load(Ordering::Relaxed), 1);
         let view = document_view(&store, "d1").unwrap();
-        assert!(view.read_only);
+        assert_eq!(view.plain.as_deref(), Some("a"));
         assert_eq!(view.local_plain, None);
+        assert_eq!(view.state, SyncState::Synced);
+    }
 
-        store.save_local("d1", "a d").unwrap();
-        let error = block_on(publish(&backlog, &store, "d1")).unwrap_err();
-        assert!(matches!(error.kind, ErrorKind::InvalidInput));
-        assert_eq!(backlog.sent(), ["a b"]);
+    #[test]
+    fn incomplete_or_rejected_update_keeps_the_draft() {
+        for (reply, reason) in [
+            (Reply::MissingMarkdown, "expected document Markdown"),
+            (
+                Reply::RejectMarkdown,
+                "This Markdown contains an unsupported block",
+            ),
+        ] {
+            let store = edited_store();
+            let backlog = FakeBacklog::new("a", T1).reply([reply]);
+            let error = block_on(publish(&backlog, &store, "d1")).unwrap_err();
+            assert!(error.message.contains(reason), "{}", error.message);
+            let view = document_view(&store, "d1").unwrap();
+            assert_eq!(view.plain.as_deref(), Some("a"));
+            assert_eq!(view.local_plain.as_deref(), Some("a b"));
+            assert_eq!(view.state, SyncState::Edited);
+        }
     }
 }
