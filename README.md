@@ -2,23 +2,26 @@
 
 A desktop client for viewing and editing [Backlog](https://backlog.com/) documents, with WYSIWYG editing and conflict-safe sync.
 
-> **Status:** phase 1 (viewer) is complete; editing and sync come next. See [docs/design.md](docs/design.md) (Japanese).
+> **Status:** reading, editing, publishing, creating documents and OAuth sign-in work; three-way merge and a conflict screen come next. See [docs/design.md](docs/design.md) (Japanese).
 
 ## Features
 
 Available now:
 
-- Browse the document tree of a Backlog project
+- Sign in with Backlog in the browser (OAuth 2.0), or with an API key
+- Browse the document tree of a Backlog project, and create new documents in it
 - Read documents rendered with [TipTap](https://tiptap.dev/), including Backlog-specific syntax: mentions, dates, colored text, callouts, details, tables, a table of contents, link previews, embeds and child-page lists
-- Images and attachments stored in Backlog load through the app (the API key never reaches the webview) and are cached for offline use
+- Images and attachments stored in Backlog load through the app (your credentials never reach the webview) and are cached for offline use
 - Offline reading from a local SQLite cache
 - Links open in your default browser; the app window never navigates away
-- Markdown round-trips byte-for-byte: a document read and written back without edits is unchanged, which keeps later sync safe
+- WYSIWYG editing, saved locally as you type and published to Backlog when you click **Publish to Backlog**
+- If the document changed on Backlog since you opened it, publishing keeps your version as a conflict copy instead of overwriting either side
+- Markdown round-trips byte-for-byte: a document read and written back without edits is unchanged, which keeps sync safe
 
 Planned:
 
-- WYSIWYG editing, published to Backlog when you click **Publish to Backlog**
-- Conflict-aware sync: the latest remote version is fetched and merged before publishing (conflict copies first, then three-way merge)
+- Three-way merge: edits that don't overlap with remote changes are taken in automatically
+- A conflict screen to resolve overlapping edits side by side
 
 ## Install (macOS)
 
@@ -86,7 +89,7 @@ BACKLOG_API_KEY=your-api-key
 
 Debug builds (`pnpm tauri dev`) read these and never touch the macOS Keychain, so rebuilds don't ask for your login password. `.env` is git-ignored. Environment variables with the same names take precedence over `.env`.
 
-Without `.env`, enter the space URL and API key in the app on first launch; the key is then stored in the macOS Keychain. Release builds always use the Keychain and ignore `.env`.
+Without `.env`, sign in with Backlog or enter the space URL and an API key in the app on first launch; the credentials are then stored in the macOS Keychain. Release builds always use the Keychain and ignore `.env`.
 
 ### OAuth application
 
