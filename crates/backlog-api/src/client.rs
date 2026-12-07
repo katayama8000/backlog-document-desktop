@@ -179,7 +179,7 @@ impl Client {
         let response = self
             .send(self.content_update_request(document_id, content))
             .await?;
-        response.json().await.map_err(Error::Decode)
+        response.json().await.map_err(Error::decode)
     }
 
     fn content_update_request(&self, document_id: &str, content: &str) -> reqwest::RequestBuilder {
@@ -199,7 +199,7 @@ impl Client {
         let response = self
             .send(self.create_document_request(project_id, title, parent_id))
             .await?;
-        response.json().await.map_err(Error::Decode)
+        response.json().await.map_err(Error::decode)
     }
 
     fn create_document_request(
@@ -248,7 +248,7 @@ impl Client {
         let response = self
             .send(self.request(Method::GET, path).query(query))
             .await?;
-        response.json::<T>().await.map_err(Error::Decode)
+        response.json::<T>().await.map_err(Error::decode)
     }
 
     async fn download(&self, path: &str) -> Result<FileContent, Error> {
@@ -261,7 +261,7 @@ impl Client {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream")
             .to_string();
-        let bytes = response.bytes().await.map_err(Error::Network)?.to_vec();
+        let bytes = response.bytes().await.map_err(Error::network)?.to_vec();
         Ok(FileContent {
             content_type,
             bytes,
@@ -299,7 +299,7 @@ impl Client {
 
 /// Sends the request and turns a non-success status into [`Error::Api`].
 async fn check(request: reqwest::RequestBuilder) -> Result<reqwest::Response, Error> {
-    let response = request.send().await.map_err(Error::Network)?;
+    let response = request.send().await.map_err(Error::network)?;
     let status = response.status();
     if status.is_success() {
         return Ok(response);

@@ -37,6 +37,17 @@ pub enum Error {
 }
 
 impl Error {
+    /// Wraps a failed request. The URL is dropped from the error: with an
+    /// API key it carries `?apiKey=…`, and error messages reach the UI.
+    pub(crate) fn network(e: reqwest::Error) -> Self {
+        Error::Network(e.without_url())
+    }
+
+    /// Wraps an undecodable response, dropping the URL like [`Error::network`].
+    pub(crate) fn decode(e: reqwest::Error) -> Self {
+        Error::Decode(e.without_url())
+    }
+
     /// True when the server could not be reached, so cached data should be used.
     pub fn is_offline(&self) -> bool {
         matches!(self, Error::Network(_))
@@ -54,5 +65,31 @@ fn summary(errors: &[ApiErrorItem]) -> String {
     match errors.first() {
         Some(e) => e.message.clone(),
         None => "no error details".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::*;
+
+    #[test]
+    fn network_errors_do_not_show_the_request_url() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // Port 1 on loopback refuses the connection without leaving the machine.
+        let e = runtime
+            .block_on(
+                reqwest::Client::new()
+                    .get("http://127.0.0.1:1/api/v2/users/myself?apiKey=secret-key")
+                    .send(),
+            )
+            .unwrap_err();
+        assert!(e.to_string().contains("secret-key"), "precondition: {e}");
+
+        let message = Error::network(e).to_string();
+        assert!(!message.contains("secret-key"), "{message}");
+        assert!(!message.contains("apiKey"), "{message}");
     }
 }

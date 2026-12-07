@@ -156,13 +156,13 @@ async fn request_tokens(
         .form(form)
         .send()
         .await
-        .map_err(Error::Network)?;
+        .map_err(Error::network)?;
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
         return Err(token_error(status.as_u16(), &body));
     }
-    let body: TokenResponse = response.json().await.map_err(Error::Decode)?;
+    let body: TokenResponse = response.json().await.map_err(Error::decode)?;
     let refresh_token = body
         .refresh_token
         .or_else(|| previous_refresh_token.map(str::to_owned))
