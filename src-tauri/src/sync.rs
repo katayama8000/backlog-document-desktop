@@ -81,6 +81,14 @@ pub async fn publish(
     };
     for _ in 0..MAX_ATTEMPTS {
         let remote = api.document(id).await?;
+        // Without the current Markdown, an unchanged-looking remote may hold a body this app
+        // cannot see, and sending would replace it.
+        if remote.plain.is_none() {
+            return Err(CommandError::new(
+                ErrorKind::Api,
+                "Backlog did not return this document's Markdown, so publishing could replace its content; nothing was sent",
+            ));
+        }
         let content = match plan_push(base, &local, snapshot(&remote)) {
             PushPlan::Send(content) => content,
             PushPlan::Conflict => {
@@ -327,6 +335,24 @@ mod tests {
         let view = document_view(&store, "d1").unwrap();
         assert_eq!(view.updated.as_deref(), Some(T2));
         assert_eq!(view.state, SyncState::Synced);
+    }
+
+    #[test]
+    fn refuses_to_publish_when_backlog_returns_no_markdown() {
+        let store = Store::open_in_memory().unwrap();
+        let empty = Document {
+            plain: None,
+            ..document("", T1)
+        };
+        store.put_document(&empty).unwrap();
+        store.save_local("d1", "mine").unwrap();
+        let backlog = FakeBacklog::new("", T1);
+        *backlog.remote.lock().unwrap() = empty;
+        let error = block_on(publish(&backlog, &store, "d1")).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Api));
+        assert!(backlog.sent().is_empty());
+        let view = document_view(&store, "d1").unwrap();
+        assert_eq!(view.local_plain.as_deref(), Some("mine"));
     }
 
     #[test]
