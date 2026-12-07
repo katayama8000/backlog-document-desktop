@@ -25,7 +25,7 @@ type Props = {
   onOpen: (id: string) => void;
 };
 
-type Message = { tone: "ok" | "warn" | "error"; text: string };
+type Message = { tone: "ok" | "error"; text: string };
 
 const LABELS: Record<Indicator, string> = {
   synced: "Synced",
@@ -198,14 +198,12 @@ export function DocumentViewer({ documentId, tree, onOpen }: Props) {
   );
 }
 
-function outcomeMessage({ outcome, document }: PublishResult): Message | null {
+function outcomeMessage({ outcome }: PublishResult): Message | null {
   switch (outcome) {
     case "published":
-      return document.readOnly
-        ? { tone: "warn", text: "Published, but Backlog could not regenerate the Markdown." }
-        : { tone: "ok", text: "Published to Backlog." };
+      return { tone: "ok", text: "Published to Backlog." };
     case "nothingToSend":
-      return { tone: "ok", text: "Nothing to publish: Backlog already has this text." };
+      return { tone: "ok", text: "Backlog already has this content." };
     case "conflict":
       // The conflict notice explains it.
       return null;

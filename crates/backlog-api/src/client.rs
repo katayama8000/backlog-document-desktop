@@ -170,7 +170,7 @@ impl Client {
     }
 
     /// `PATCH /api/v2/documents/:documentId/content` — replaces the whole body with `content`
-    /// (Markdown). Backlog normalizes it, so fetch the document again for the stored body.
+    /// (Markdown). The response contains the stored, normalized body.
     pub async fn update_document_content(
         &self,
         document_id: &str,

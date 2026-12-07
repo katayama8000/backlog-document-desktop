@@ -62,14 +62,19 @@ pub struct Document {
     pub updated: String,
 }
 
-/// Response of `PATCH /api/v2/documents/:id/content`. It has no body: fetch the document again.
+/// Response of `PATCH /api/v2/documents/:id/content`, including Backlog's normalized Markdown.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdate {
-    /// The body was saved, but Backlog could not regenerate its Markdown, so `plain` may stay
-    /// stale even when fetched again.
-    #[serde(default)]
-    pub markdown_is_fallback: bool,
+    #[serde(flatten)]
+    pub document: Document,
+    pub code: Option<ContentUpdateCode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ContentUpdateCode {
+    NoChange,
 }
 
 #[cfg(test)]
@@ -122,26 +127,27 @@ mod tests {
     }
 
     #[test]
-    fn decodes_content_update() {
-        let json = r#"{
+    fn decodes_content_update_and_no_change() {
+        let mut json = serde_json::json!({
             "id": "0123456789abcdef0123456789abcdef",
             "projectId": 1,
             "title": "top",
-            "json": "{}",
-            "statusId": 1,
+            "json": { "type": "doc" },
+            "plain": "# head\n\nUpdated content",
             "created": "2025-04-28T01:47:02Z",
             "updated": "2026-11-20T03:00:00Z",
-            "markdownIsFallback": true
-        }"#;
-        let update: ContentUpdate = serde_json::from_str(json).unwrap();
-        assert!(update.markdown_is_fallback);
-    }
+            "code": null
+        });
+        let update: ContentUpdate = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(
+            update.document.plain.as_deref(),
+            Some("# head\n\nUpdated content")
+        );
+        assert_eq!(update.document.updated, "2026-11-20T03:00:00Z");
+        assert_eq!(update.code, None);
 
-    #[test]
-    fn content_update_without_fallback_flag_is_not_fallback() {
-        let json =
-            r#"{"id": "0123456789abcdef0123456789abcdef", "updated": "2026-11-20T03:00:00Z"}"#;
-        let update: ContentUpdate = serde_json::from_str(json).unwrap();
-        assert!(!update.markdown_is_fallback);
+        json["code"] = "NO_CHANGE".into();
+        let update: ContentUpdate = serde_json::from_value(json).unwrap();
+        assert_eq!(update.code, Some(ContentUpdateCode::NoChange));
     }
 }
