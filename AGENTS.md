@@ -1,6 +1,6 @@
 # Agent instructions
 
-Desktop viewer (editor later) for Backlog documents: Tauri 2 + Rust, React 19 + TipTap 3.33. Design doc: `docs/design.md` (Japanese).
+Desktop viewer and editor for Backlog documents: Tauri 2 + Rust, React 19 + TipTap 3.33. Design doc: `docs/design.md` (Japanese).
 
 ## Hard rules
 
@@ -36,7 +36,7 @@ cargo fmt --check
 ## UI
 
 - Colors come from the tokens in `src/styles.css` (Backlog palette, light and dark). Don't hard-code colors in components or extension CSS. Brand green `--brand` is for surfaces; text on white uses `--accent` / `--brand-strong` for contrast.
-- Links open in the default browser (`src/links.ts`); `src-tauri/src/navigation.rs` keeps the webview on the app's own pages. Backlog-hosted images load through the `backlog-asset` scheme (`src-tauri/src/assets.rs`), so the API key never reaches the webview.
+- Links open in the default browser (`src/links.ts`); `src-tauri/src/navigation.rs` keeps the webview on the app's own pages. Backlog-hosted images load through the `backlog-asset` scheme (`src-tauri/src/assets.rs`), so credentials (API key or OAuth tokens) never reach the webview.
 - To check the UI, run `pnpm preview:mock` and drive http://localhost:1430/preview.html instead of writing a throwaway mock. Switches: `?empty`, `?offline`, `?conflict`, `?noOAuth`, `?doc=<id>` (ids in `src/dev/fixtures.ts`). Keep `src/dev/mockBackend.ts` in step with `src-tauri/src/commands.rs`.
 
 ## Git and PRs
