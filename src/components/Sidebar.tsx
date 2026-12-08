@@ -50,6 +50,8 @@ export function Sidebar({ settings, tree, onTreeChange, selectedId, onSelect, on
 
   const changeProject = (key: string) => {
     setProjectKey(key);
+    // A title typed for the old project must not create a document in the new one.
+    setNewUnder(undefined);
     api.selectProject(key).catch((e) => setError(errorMessage(e)));
   };
 
