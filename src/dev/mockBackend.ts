@@ -47,6 +47,7 @@ export type MockCommands = {
   discard_local: { args: { documentId: string }; result: null };
   publish_document: { args: { documentId: string }; result: PublishResult };
   resolve_conflict: { args: { documentId: string; copyId: number }; result: DocumentView };
+  finish_quit: { args: Record<string, never>; result: null };
 };
 
 export type MockCommand = keyof MockCommands;
@@ -267,6 +268,8 @@ export function createMockBackend(space: MockSpace, options: { settings?: Partia
       cache.clear();
       stored.clear();
       copies.length = 0;
+      // clear_space_data also forgets the selected project.
+      settings = { ...settings, projectKey: null };
     }
     settings = { ...settings, spaceUrl: url, signedIn: true };
     return space.user;
@@ -334,6 +337,8 @@ export function createMockBackend(space: MockSpace, options: { settings?: Partia
       if (copy) copy.resolved = true;
       return view(documentId);
     },
+    // A browser tab cannot quit; the preview stays open.
+    finish_quit: () => null,
   };
 
   return {

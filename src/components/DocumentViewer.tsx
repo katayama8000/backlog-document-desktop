@@ -207,6 +207,11 @@ function outcomeMessage({ outcome }: PublishResult): Message | null {
     case "conflict":
       // The conflict notice explains it.
       return null;
+    case "unconfirmed":
+      return {
+        tone: "error",
+        text: "The connection dropped after sending, and the document on Backlog has changed since. It is most likely your publish, but your text is kept as a conflict copy below: compare the two, then mark it resolved.",
+      };
   }
 }
 

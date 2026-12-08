@@ -37,29 +37,42 @@ pub struct OAuthSession {
     tokens: tokio::sync::Mutex<TokenSet>,
     /// Called with the new tokens after each refresh, to store them. Runs after the
     /// tokens are unlocked, so a slow store does not hold up other requests.
-    on_refresh: Box<dyn Fn(&TokenSet) + Send + Sync>,
+    on_refresh: Box<OnRefresh>,
     /// Set when the app signs in again or switches credentials. A retired session
     /// still serves requests already under way, but no longer stores its tokens.
-    retired: AtomicBool,
+    retired: Retired,
+}
+
+type OnRefresh = dyn Fn(&TokenSet, Retired) + Send + Sync;
+
+/// Whether an [`OAuthSession`] has been retired. `on_refresh` gets one, so a store that
+/// runs later can check again right before it writes.
+#[derive(Clone, Default)]
+pub struct Retired(Arc<AtomicBool>);
+
+impl Retired {
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
 }
 
 impl OAuthSession {
     pub fn new(
         app: OAuthApp,
         tokens: TokenSet,
-        on_refresh: impl Fn(&TokenSet) + Send + Sync + 'static,
+        on_refresh: impl Fn(&TokenSet, Retired) + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             app,
             tokens: tokio::sync::Mutex::new(tokens),
             on_refresh: Box::new(on_refresh),
-            retired: AtomicBool::new(false),
+            retired: Retired::default(),
         })
     }
 
     /// Stops storing refreshed tokens: other credentials have replaced this session.
     pub fn retire(&self) {
-        self.retired.store(true, Ordering::SeqCst);
+        self.retired.0.store(true, Ordering::SeqCst);
     }
 
     /// A usable access token. Refreshes it when it is about to expire, or when the server
@@ -98,8 +111,8 @@ impl OAuthSession {
         *tokens = refresh(tokens.refresh_token.clone()).await?;
         let refreshed = tokens.clone();
         drop(tokens);
-        if !self.retired.load(Ordering::SeqCst) {
-            (self.on_refresh)(&refreshed);
+        if !self.retired.get() {
+            (self.on_refresh)(&refreshed, self.retired.clone());
         }
         Ok(refreshed.access_token)
     }
@@ -347,7 +360,7 @@ mod session_tests {
             client_secret: "secret".to_owned(),
             redirect_uri: "http://127.0.0.1:53682/callback".to_owned(),
         };
-        let session = OAuthSession::new(app, initial, move |t| {
+        let session = OAuthSession::new(app, initial, move |t, _| {
             record.lock().unwrap().push(t.access_token.clone());
         });
         (session, stored)
@@ -395,6 +408,28 @@ mod session_tests {
         let token = run(session.fresh_token(None, NOW, backlog_returns("a3", &calls)));
         assert_eq!(token.unwrap(), "a2");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_store_queued_before_retiring_sees_the_retirement() {
+        let queued: Arc<Mutex<Option<Retired>>> = Arc::default();
+        let keep = queued.clone();
+        let app = OAuthApp {
+            client_id: "id".to_owned(),
+            client_secret: "secret".to_owned(),
+            redirect_uri: "http://127.0.0.1:53682/callback".to_owned(),
+        };
+        // Like the app's keychain write, the store runs later, outside the callback.
+        let session = OAuthSession::new(app, tokens("a1", NOW + 30), move |_, retired| {
+            *keep.lock().unwrap() = Some(retired);
+        });
+        let calls = Arc::new(AtomicUsize::new(0));
+        run(session.fresh_token(None, NOW, backlog_returns("a2", &calls))).unwrap();
+        let retired = queued.lock().unwrap().take().unwrap();
+        assert!(!retired.get());
+
+        session.retire();
+        assert!(retired.get());
     }
 
     #[test]

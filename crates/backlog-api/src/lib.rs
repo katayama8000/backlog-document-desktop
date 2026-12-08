@@ -6,7 +6,9 @@ pub mod oauth;
 mod space_url;
 mod types;
 
-pub use client::{Auth, Client, FileContent, OAuthSession};
+pub use client::{Auth, Client, FileContent, OAuthSession, Retired};
+#[cfg(feature = "test-util")]
+pub use error::refused_connection;
 pub use error::{ApiErrorItem, Error};
 pub use space_url::SpaceUrl;
 pub use types::{

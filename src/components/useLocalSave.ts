@@ -1,6 +1,7 @@
 // Debounced save of the editor's Markdown as the document's local edits (save_local).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../api";
+import { saveBeforeQuit } from "../quit";
 import type { DocumentView } from "../bindings/DocumentView";
 
 const SAVE_DELAY_MS = 500;
@@ -8,7 +9,7 @@ const SAVE_DELAY_MS = 500;
 /**
  * `schedule` after each edit. `flush` saves now and resolves once every save has finished.
  * `cancel` drops unsaved edits. Saves run one at a time, in order, so an older body never
- * overwrites a newer one. Unsaved edits are flushed on unmount.
+ * overwrites a newer one. Unsaved edits are flushed on unmount and before the app quits.
  */
 export function useLocalSave(
   documentId: string,
@@ -64,6 +65,7 @@ export function useLocalSave(
   }, []);
 
   useEffect(() => () => void flush().catch(() => {}), [flush]);
+  useEffect(() => saveBeforeQuit(flush), [flush]);
 
   return { unsaved, error, schedule, flush, cancel };
 }
