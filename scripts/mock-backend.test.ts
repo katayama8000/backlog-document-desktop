@@ -139,6 +139,13 @@ test("not connected: Backlog calls fail until connect succeeds", async () => {
   );
 });
 
+test("signing in to another space forgets the selected project, like clear_space_data", async () => {
+  const backend = createMockBackend(sampleSpace);
+  await backend.invoke("select_project", { projectKey: "NOTES" });
+  await backend.invoke("connect", { spaceUrl: "other.backlog.com", apiKey: "k" });
+  assert.equal((await backend.invoke("load_settings", {})).projectKey, null);
+});
+
 test("OAuth sign-in connects like an API key, unless the build has no OAuth application", async () => {
   const backend = createMockBackend(sampleSpace, { settings: { spaceUrl: null, signedIn: false, projectKey: null } });
   await rejectsWith(backend.invoke("sign_in_with_oauth", { spaceUrl: "https://example.com" }), "invalidInput");
