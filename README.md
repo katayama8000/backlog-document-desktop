@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/app-icon.svg" width="128" height="128" alt=""></p>
+
 # backlog-document-desktop
 
 A desktop client for viewing and editing [Backlog](https://backlog.com/) documents, with WYSIWYG editing and conflict-safe sync.
