@@ -3,6 +3,7 @@ mod commands;
 mod error;
 mod navigation;
 mod oauth;
+mod quit;
 mod secrets;
 mod state;
 mod store;
@@ -26,6 +27,9 @@ pub fn run() {
             app.manage(AppState::new(store));
             Ok(())
         })
+        .menu(quit::menu)
+        .on_menu_event(quit::on_menu_event)
+        .on_window_event(quit::on_window_event)
         .register_asynchronous_uri_scheme_protocol(assets::SCHEME, assets::handle)
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
@@ -41,6 +45,7 @@ pub fn run() {
             commands::create_document,
             commands::publish_document,
             commands::resolve_conflict,
+            quit::finish_quit,
         ])
         .run(context)
         .expect("error while running tauri application");

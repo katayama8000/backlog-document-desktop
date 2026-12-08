@@ -54,7 +54,7 @@ mockIPC(async (cmd, args) => {
     return null;
   }
   return backend.invoke(cmd as MockCommand, args as never);
-});
+}, { shouldMockEvents: true });
 (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string, protocol?: string) => string } })
   .__TAURI_INTERNALS__.convertFileSrc = (path, protocol) =>
   protocol === "backlog-asset" ? `${ASSET_PLACEHOLDER}#${path}` : path;
