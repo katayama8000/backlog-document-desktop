@@ -276,10 +276,15 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
 /// A client that stores refreshed tokens in the keychain.
 fn oauth_client(url: SpaceUrl, app: OAuthApp, tokens: TokenSet) -> Client {
     let space = url.clone();
-    let session = OAuthSession::new(app, tokens, move |tokens| {
+    let session = OAuthSession::new(app, tokens, move |tokens, retired| {
         let (space, credential) = (space.clone(), Credential::OAuth(tokens.clone()));
         // The keychain blocks, and may show a password prompt.
         tauri::async_runtime::spawn_blocking(move || {
+            let _lock = secrets::write_lock();
+            // Another sign-in may have replaced this session while the write was queued.
+            if retired.get() {
+                return;
+            }
             if let Err(e) = secrets::set_credential(&space, &credential) {
                 // The tokens still work until the app quits; the next launch asks to sign in.
                 eprintln!("could not store refreshed OAuth tokens: {e}");
@@ -299,8 +304,10 @@ fn save_sign_in(
     if state.store.setting(SPACE_URL)?.as_deref() != Some(url.as_str()) {
         state.store.clear_space_data()?;
     }
+    let _lock = secrets::write_lock();
     secrets::set_credential(url, credential)?;
     state.store.set_setting(SPACE_URL, url.as_str())?;
+    // Retiring the old session under the lock drops any refresh it has queued.
     state.set_client(client);
     Ok(())
 }

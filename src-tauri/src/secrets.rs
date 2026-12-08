@@ -7,6 +7,8 @@
 //! login password whenever a rebuilt binary reads the keychain, which happens
 //! on every `pnpm tauri dev` rebuild. Release builds always use the keychain.
 
+use std::sync::{Mutex, MutexGuard};
+
 use backlog_api::SpaceUrl;
 use backlog_api::oauth::TokenSet;
 
@@ -34,6 +36,17 @@ pub fn credential(space_url: &SpaceUrl) -> keyring::Result<Option<Credential>> {
     }
 }
 
+/// Held around every keychain write, so a refresh stored late cannot overwrite a newer
+/// sign-in: the sign-in retires the old session under this lock, and a refresh checks
+/// that its session is still current under it before writing.
+pub fn write_lock() -> MutexGuard<'static, ()> {
+    static WRITES: Mutex<()> = Mutex::new(());
+    WRITES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Callers hold [`write_lock`].
 pub fn set_credential(space_url: &SpaceUrl, credential: &Credential) -> keyring::Result<()> {
     if dev_credentials().is_some_and(|(url, _)| &url == space_url) {
         return Ok(());
