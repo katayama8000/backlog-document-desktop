@@ -55,6 +55,9 @@ pub enum PublishOutcome {
     Conflict,
     /// There were no local edits, or Backlog already had them.
     NothingToSend,
+    /// The connection dropped after the edits were sent, and Backlog's body has changed since,
+    /// most likely by this publish. The local edits became a conflict copy, as in `Conflict`.
+    Unconfirmed,
 }
 
 /// Publishes the local edits of a stored document. Fetching and sending happen back to back to
@@ -117,6 +120,11 @@ pub async fn publish(
             // Backlog has no conditional update. A 409 says the document changed while it was
             // sent, so start over from the fetch.
             Err(e) if e.status() == Some(409) => continue,
+            Err(e) if e.is_offline() => {
+                return after_lost_response(api, store, id, &remote.updated, &content, &local)
+                    .await?
+                    .ok_or_else(|| e.into());
+            }
             Err(e) => return Err(content_update_error(e)),
         }
     }
@@ -124,6 +132,33 @@ pub async fn publish(
         ErrorKind::Api,
         "the document kept changing on Backlog while publishing; try again",
     ))
+}
+
+/// The update was sent but its response is lost, so it may or may not have been applied.
+/// Fetches once more and settles only on what is certain; `None` means the update did not
+/// apply, or Backlog still cannot be reached, and the edits stay as they are.
+async fn after_lost_response(
+    api: &impl DocumentApi,
+    store: &Store,
+    id: &str,
+    updated_before: &str,
+    sent: &str,
+    local: &str,
+) -> Result<Option<PublishOutcome>, CommandError> {
+    let Ok(remote) = api.document(id).await else {
+        return Ok(None);
+    };
+    if remote.updated == updated_before {
+        return Ok(None);
+    }
+    if remote.plain.as_deref() == Some(sent) {
+        store.settle(&remote, local)?;
+        return Ok(Some(PublishOutcome::Published));
+    }
+    // Backlog normalizes what it stores, so a changed body is probably this publish, but it
+    // could be someone else's save: keep the edits as a conflict copy to compare.
+    store.record_conflict(&remote, local)?;
+    Ok(Some(PublishOutcome::Unconfirmed))
 }
 
 fn content_update_error(error: backlog_api::Error) -> CommandError {
@@ -150,7 +185,7 @@ fn snapshot(doc: &Document) -> Snapshot<'_> {
 mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use tauri::async_runtime::block_on;
 
@@ -171,6 +206,14 @@ mod tests {
         Fail(u16),
         /// Someone else saved this body first, then the update failed with 409.
         LoseRace(&'static str),
+        /// Stores the body like `Accept`, then the connection drops before the response.
+        LoseResponse,
+        /// Stores the body exactly as sent, then the connection drops before the response.
+        LoseResponseVerbatim,
+        /// The connection drops before Backlog gets the update.
+        LoseRequest,
+        /// Stores the body like `Accept`, then Backlog becomes unreachable.
+        LoseResponseAndGoOffline,
     }
 
     struct FakeBacklog {
@@ -179,6 +222,7 @@ mod tests {
         replies: Mutex<VecDeque<Reply>>,
         sent: Mutex<Vec<String>>,
         reads: AtomicUsize,
+        offline: AtomicBool,
     }
 
     impl FakeBacklog {
@@ -188,6 +232,7 @@ mod tests {
                 replies: Mutex::default(),
                 sent: Mutex::default(),
                 reads: AtomicUsize::default(),
+                offline: AtomicBool::default(),
             }
         }
 
@@ -208,7 +253,13 @@ mod tests {
         ) -> impl Future<Output = Result<Document, backlog_api::Error>> + Send {
             self.reads.fetch_add(1, Ordering::Relaxed);
             let doc = self.remote.lock().unwrap().clone();
-            async move { Ok(doc) }
+            let offline = self.offline.load(Ordering::Relaxed);
+            async move {
+                if offline {
+                    return Err(backlog_api::refused_connection().await);
+                }
+                Ok(doc)
+            }
         }
 
         fn update_document_content(
@@ -219,7 +270,29 @@ mod tests {
             self.sent.lock().unwrap().push(content.to_owned());
             let reply = self.replies.lock().unwrap().pop_front();
             let mut remote = self.remote.lock().unwrap();
+            // A lost connection is answered with a real network error below; `result` is unused then.
+            let mut lost = false;
             let result = match reply.unwrap_or(Reply::Accept) {
+                Reply::LoseResponse => {
+                    *remote = document(&format!("{content}\n"), T3);
+                    lost = true;
+                    Err(api_error(0))
+                }
+                Reply::LoseResponseVerbatim => {
+                    *remote = document(content, T3);
+                    lost = true;
+                    Err(api_error(0))
+                }
+                Reply::LoseRequest => {
+                    lost = true;
+                    Err(api_error(0))
+                }
+                Reply::LoseResponseAndGoOffline => {
+                    *remote = document(&format!("{content}\n"), T3);
+                    self.offline.store(true, Ordering::Relaxed);
+                    lost = true;
+                    Err(api_error(0))
+                }
                 Reply::Accept => {
                     *remote = document(&format!("{content}\n"), T3);
                     Ok(ContentUpdate {
@@ -252,7 +325,12 @@ mod tests {
                     Err(api_error(409))
                 }
             };
-            async move { result }
+            async move {
+                if lost {
+                    return Err(backlog_api::refused_connection().await);
+                }
+                result
+            }
         }
     }
 
@@ -353,6 +431,54 @@ mod tests {
         assert!(backlog.sent().is_empty());
         let view = document_view(&store, "d1").unwrap();
         assert_eq!(view.local_plain.as_deref(), Some("mine"));
+    }
+
+    #[test]
+    fn a_lost_response_after_backlog_stored_the_edits_keeps_them_as_unconfirmed() {
+        let store = edited_store();
+        let backlog = FakeBacklog::new("a", T1).reply([Reply::LoseResponse]);
+        let outcome = block_on(publish(&backlog, &store, "d1")).unwrap();
+        assert_eq!(outcome, PublishOutcome::Unconfirmed);
+        assert_eq!(backlog.sent(), ["a b"]);
+        let view = document_view(&store, "d1").unwrap();
+        assert_eq!(view.plain.as_deref(), Some("a b\n"));
+        assert_eq!(view.local_plain, None);
+        assert_eq!(view.conflicts.len(), 1);
+        assert_eq!(view.conflicts[0].local_plain, "a b");
+    }
+
+    #[test]
+    fn a_lost_response_is_published_when_backlog_has_exactly_the_edits() {
+        let store = edited_store();
+        let backlog = FakeBacklog::new("a", T1).reply([Reply::LoseResponseVerbatim]);
+        let outcome = block_on(publish(&backlog, &store, "d1")).unwrap();
+        assert_eq!(outcome, PublishOutcome::Published);
+        let view = document_view(&store, "d1").unwrap();
+        assert_eq!(view.plain.as_deref(), Some("a b"));
+        assert_eq!(view.local_plain, None);
+        assert_eq!(view.state, SyncState::Synced);
+    }
+
+    #[test]
+    fn a_lost_request_keeps_the_edits_and_reports_offline() {
+        let store = edited_store();
+        let backlog = FakeBacklog::new("a", T1).reply([Reply::LoseRequest]);
+        let error = block_on(publish(&backlog, &store, "d1")).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Offline));
+        let view = document_view(&store, "d1").unwrap();
+        assert_eq!(view.local_plain.as_deref(), Some("a b"));
+        assert!(view.conflicts.is_empty());
+    }
+
+    #[test]
+    fn a_lost_response_while_backlog_stays_unreachable_keeps_the_edits() {
+        let store = edited_store();
+        let backlog = FakeBacklog::new("a", T1).reply([Reply::LoseResponseAndGoOffline]);
+        let error = block_on(publish(&backlog, &store, "d1")).unwrap_err();
+        assert!(matches!(error.kind, ErrorKind::Offline));
+        let view = document_view(&store, "d1").unwrap();
+        assert_eq!(view.local_plain.as_deref(), Some("a b"));
+        assert!(view.conflicts.is_empty());
     }
 
     #[test]

@@ -61,6 +61,17 @@ impl Error {
     }
 }
 
+/// A real [`Error::Network`], for tests: a request to a loopback port that refuses it.
+#[cfg(any(test, feature = "test-util"))]
+pub async fn refused_connection() -> Error {
+    let e = reqwest::Client::new()
+        .get("http://127.0.0.1:1/")
+        .send()
+        .await
+        .expect_err("port 1 refuses connections");
+    Error::network(e)
+}
+
 fn summary(errors: &[ApiErrorItem]) -> String {
     match errors.first() {
         Some(e) => e.message.clone(),

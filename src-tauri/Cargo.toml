@@ -25,3 +25,6 @@ tauri-plugin-opener = "2"
 thiserror.workspace = true
 tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
 ts-rs.workspace = true
+
+[dev-dependencies]
+backlog-api = { path = "../crates/backlog-api", features = ["test-util"] }
