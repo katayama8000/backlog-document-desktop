@@ -29,6 +29,7 @@ function tracked<T>(call: Promise<T>): Promise<T> {
 }
 
 export const api = {
+  askLocal: (question: string, context: string) => invoke<string>("ask_local", { question, context }),
   loadSettings: () => invoke<Settings>("load_settings"),
   connect: (spaceUrl: string, apiKey: string) =>
     tracked(invoke<User>("connect", { spaceUrl, apiKey })),

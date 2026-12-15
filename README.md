@@ -63,6 +63,20 @@ Enter your space URL (e.g. `https://your-space.backlog.com`) and click **Sign in
 
 You can also click **Use an API key instead** and enter an API key from Backlog (Personal settings → API). Builds made without an OAuth application (see [OAuth application](#oauth-application)) offer the API key only.
 
+## Ask locally
+
+Open a cached document, optionally select a passage, expand **Ask locally**, and enter a question. Each request uses the current editor text, including local edits. Answers are read-only. For questions and text totaling more than 7,000 UTF-8 bytes, select a shorter passage.
+
+For one-time setup on macOS with Homebrew, run these commands while online.
+
+```sh
+brew install ollama
+brew services start ollama
+ollama pull qwen2.5:1.5b
+```
+
+The assistant uses Ollama at `127.0.0.1:11434` with no cloud fallback. Open documents once while connected to cache them before going offline. Backlog sync and publishing still need a connection.
+
 ## Tech stack
 
 - [Tauri 2](https://tauri.app/)

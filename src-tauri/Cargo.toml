@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 backlog-api = { path = "../crates/backlog-api" }
 doc-sync-engine = { path = "../crates/doc-sync-engine" }
 keyring = "4"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
