@@ -10,7 +10,7 @@ import { MarkdownComment } from "./comment.ts";
 import { HeadingAttributes } from "./heading.ts";
 import { BacklogImage } from "./image.ts";
 import { BacklogInline, PandocSpan } from "./inline.ts";
-import { BacklogListItem, BacklogTaskItem } from "./lists.ts";
+import { BacklogListItem, BacklogOrderedList, BacklogTaskItem } from "./lists.ts";
 import { BacklogHighlight, BacklogUnderline, DelimiterEscape } from "./marks.ts";
 import {
   BacklogHardBreak,
@@ -24,6 +24,7 @@ import {
 export const backlogExtensions = [
   StarterKit.configure({
     listItem: false,
+    orderedList: false,
     paragraph: false,
     hardBreak: false,
     link: false,
@@ -39,6 +40,7 @@ export const backlogExtensions = [
   HtmlBreakLine,
   BacklogLink,
   BacklogListItem,
+  BacklogOrderedList,
   TableKit.configure({ table: false }),
   BacklogTable,
   TaskList,
