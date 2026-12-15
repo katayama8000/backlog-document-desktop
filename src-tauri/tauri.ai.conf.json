@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["ai-dist/document-ai"],
+    "resources": { "ai-dist/resources/": "ai/" }
+  }
+}

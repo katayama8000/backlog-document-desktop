@@ -31,3 +31,6 @@ dist-ssr
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Generated offline AI bundle
+/src-tauri/ai-dist/
