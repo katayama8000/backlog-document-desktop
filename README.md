@@ -65,7 +65,7 @@ You can also click **Use an API key instead** and enter an API key from Backlog 
 
 ## Ask locally
 
-Open a cached document, optionally select a passage, expand **Ask locally**, and enter a question. Each request uses the current editor text, including local edits. Answers are read-only. For questions and text totaling more than 7,000 UTF-8 bytes, select a shorter passage.
+Open a cached document, optionally select a passage, expand **Ask locally**, and enter a question. Each request uses the current editor text, including local edits. Answers are read-only. Long documents are read in sections and the assistant combines short notes into an answer. This can take longer and omit details. Select a passage for a more focused answer.
 
 The macOS release includes Qwen2.5-1.5B-Instruct (Q4_K_M, about 986 MB) and llama.cpp. No separate installation, model download or AI account is needed. Inference runs on the CPU and the model is unloaded after each answer. Open documents once while connected to cache them before going offline. Backlog sync and publishing still need a connection.
 
