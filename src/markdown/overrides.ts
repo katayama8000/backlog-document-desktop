@@ -210,7 +210,13 @@ export const BacklogLink = Link.extend({
 // ── Tables ──────────────────────────────────────────────────────────
 
 function renderCell(cell: JSONContent, h: MarkdownRendererHelpers): string {
-  const body = cell.content?.length ? h.renderChildren(cell.content, "\n\n") : "";
+  let body = cell.content?.length ? h.renderChildren(cell.content, "\n\n") : "";
+  // Paragraph serialization protects headings at block boundaries. Inside a
+  // pipe cell, undo only the escape added to the original literal marker.
+  const hashes = cell.attrs?.cellHashes;
+  if (hashes && body.match(/^\\(#{1,6})(?=\s|$)/)?.[1] === hashes) {
+    body = body.slice(1);
+  }
   return body
     .replace(/[ \t]*\n/g, "<br>")
     .replace(/\|/g, "\\|")
@@ -222,6 +228,30 @@ function renderCell(cell: JSONContent, h: MarkdownRendererHelpers): string {
  * padding to column width and no blank lines added around the table.
  */
 export const BacklogTable = Table.extend({
+  addGlobalAttributes() {
+    return [
+      ...(this.parent?.() ?? []),
+      {
+        types: ["tableHeader", "tableCell"],
+        attributes: { cellHashes: { default: null, rendered: false } },
+      },
+    ];
+  },
+
+  parseMarkdown(token, h) {
+    const table = this.parent!(token, h);
+    if (!("content" in table)) return table;
+    const rows = token.header ? [token.header, ...(token.rows ?? [])] : token.rows;
+    table.content?.forEach((row, i) => {
+      row.content?.forEach((cell, j) => {
+        const text: string = rows?.[i]?.[j]?.text ?? "";
+        const hashes = text.match(/^#{1,6}(?=\s|$)/)?.[0];
+        if (hashes) cell.attrs = { ...cell.attrs, cellHashes: hashes };
+      });
+    });
+    return table;
+  },
+
   renderMarkdown(node, h) {
     const rows = node.content ?? [];
     if (!rows.length) return "";

@@ -42,6 +42,13 @@ const cases: Case[] = [
   { name: "list-break between lists", src: "- a\n\n[//]: # (list-break)\n\n- b", expect: (j) => j.content.length === 3 },
   { name: "empty paragraphs", src: "A\n\n\n\nB" },
   { name: "pipe table", src: "| a | b |\n| --- | --- |\n| 1 | 2 |", expect: (j) => j.content[0].type === "table" },
+  {
+    name: "pipe cells preserve literal and escaped heading markers independently",
+    src: "| # {#id} {} | \\# |\n| --- | --- |\n| # | ## Title |\n| \\# Label | **#** |",
+    html: (h) =>
+      h.includes("<th><p># {#id} {}</p></th>") && h.includes("<td><p>## Title</p></td>") &&
+      h.includes("<td><p># Label</p></td>") && !h.includes("cellHashes"),
+  },
   { name: "table with empty and escaped cells", src: "| a | b \\| c |\n| --- | --- |\n|  | 2 |" },
   { name: "image with attrs", src: '![alt](https://x/a.png){width="846" height="318" textAlign="left"}', expect: (j) => j.content[0].content[0].type === "backlogImage" },
   { name: "image with title, no alt", src: '![](</a b.png> "t"){width="100%" height="auto"}' },
