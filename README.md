@@ -63,6 +63,24 @@ Enter your space URL (e.g. `https://your-space.backlog.com`) and click **Sign in
 
 You can also click **Use an API key instead** and enter an API key from Backlog (Personal settings → API). Builds made without an OAuth application (see [OAuth application](#oauth-application)) offer the API key only.
 
+## Ask locally
+
+Open a cached document, optionally select a passage, expand **Ask locally**, and enter a question. Each request uses the current editor text, including local edits. Answers are read-only. Long documents are read in sections and the assistant combines short notes into an answer. This can take longer and omit details. Select a passage for a more focused answer.
+
+The macOS release includes Qwen2.5-1.5B-Instruct (Q4_K_M, about 986 MB) and llama.cpp. No separate installation, model download or AI account is needed. Inference runs on the CPU and the model is unloaded after each answer. Open documents once while connected to cache them before going offline. Backlog sync and publishing still need a connection.
+
+### Building with AI
+
+On macOS with Xcode command line tools, CMake and the development prerequisites below, run the following from the repository root. The preparation step downloads and verifies pinned assets. The release workflow builds for both Apple Silicon and Intel.
+
+```sh
+bash scripts/prepare-ai.sh
+pnpm tauri build --config src-tauri/tauri.ai.conf.json
+bash scripts/check-ai-bundle.sh "target/release/bundle/macos/Backlog Document Desktop.app"
+```
+
+The model, attribution and license files are packaged in `Contents/Resources/ai`. Generated binaries and weights stay out of Git. Development builds without the AI configuration use Ollama on `127.0.0.1:11434` with `ollama pull qwen2.5:1.5b`. The bundled build never falls back to Ollama.
+
 ## Tech stack
 
 - [Tauri 2](https://tauri.app/)

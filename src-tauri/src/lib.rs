@@ -1,6 +1,7 @@
 mod assets;
 mod commands;
 mod error;
+mod local_ai;
 mod navigation;
 mod oauth;
 mod quit;
@@ -32,6 +33,7 @@ pub fn run() {
         .on_window_event(quit::on_window_event)
         .register_asynchronous_uri_scheme_protocol(assets::SCHEME, assets::handle)
         .invoke_handler(tauri::generate_handler![
+            local_ai::ask_local,
             commands::load_settings,
             commands::connect,
             commands::sign_in_with_oauth,

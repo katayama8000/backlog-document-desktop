@@ -1,3 +1,4 @@
+import { LocalAssistant } from "./LocalAssistant";
 import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -191,6 +192,7 @@ export function DocumentViewer({ documentId, tree, onOpen }: Props) {
         {doc.conflicts.map((copy) => (
           <ConflictNotice key={copy.id} copy={copy} onResolve={() => resolve(copy)} />
         ))}
+        {editor && <LocalAssistant editor={editor} />}
       </header>
       <EditorContent editor={editor} className="editor" />
       {import.meta.env.DEV && roundTrip !== null && <RoundTripReport original={roundTrip.original} roundTrip={roundTrip.output} />}

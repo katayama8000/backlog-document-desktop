@@ -34,6 +34,7 @@ export type MockSpace = {
 
 /** Each command's arguments and result, as `src/api.ts` calls it. */
 export type MockCommands = {
+  ask_local: { args: { question: string; context: string }; result: string };
   load_settings: { args: Record<string, never>; result: Settings };
   connect: { args: { spaceUrl: string; apiKey: string }; result: User };
   sign_in_with_oauth: { args: { spaceUrl: string }; result: User };
@@ -276,6 +277,7 @@ export function createMockBackend(space: MockSpace, options: { settings?: Partia
   }
 
   const commands: { [C in MockCommand]: (args: MockCommands[C]["args"]) => MockCommands[C]["result"] } = {
+    ask_local: ({ context }) => `Preview only · Received ${context.length} characters locally.`,
     load_settings: () => settings,
     connect: ({ spaceUrl, apiKey }) => {
       const url = parseSpaceUrl(spaceUrl);

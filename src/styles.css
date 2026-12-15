@@ -281,3 +281,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .diff .del { background: var(--del-bg); }
 .diff .add { background: var(--add-bg); }
 .diff .same { color: var(--muted); }
+
+.local-assistant { margin-top: 12px; }
+.local-assistant summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.local-assistant form { display: flex; gap: 8px; }
+.local-assistant input { flex: 1; min-width: 0; }
+.local-answer { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }

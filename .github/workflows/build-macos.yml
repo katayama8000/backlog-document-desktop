@@ -60,6 +60,9 @@ jobs:
           sed -i '' -E "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"/version = \"$version\"/" Cargo.toml
           grep -n '^version' Cargo.toml
 
+      - name: Prepare verified offline AI assets
+        run: bash scripts/prepare-ai.sh
+
       # Universal app (Apple Silicon + Intel), ad-hoc signed (see tauri.conf.json).
       # The OAuth application is compiled in (src-tauri/build.rs). Without the
       # secrets, the app offers API keys only.
@@ -69,7 +72,14 @@ jobs:
           BACKLOG_OAUTH_CLIENT_SECRET: ${{ secrets.BACKLOG_OAUTH_CLIENT_SECRET }}
           BACKLOG_OAUTH_REDIRECT_URI: ${{ vars.BACKLOG_OAUTH_REDIRECT_URI }}
         with:
-          args: --target universal-apple-darwin
+          args: --target universal-apple-darwin --config src-tauri/tauri.ai.conf.json
+
+      - name: Test AI inside the signed application
+        run: |
+          app="target/universal-apple-darwin/release/bundle/macos/Backlog Document Desktop.app"
+          archs=$(lipo -archs "$app/Contents/MacOS/document-ai")
+          [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
+          bash scripts/check-ai-bundle.sh "$app"
 
       - uses: actions/upload-artifact@v4
         with:
